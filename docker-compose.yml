@@ -1,0 +1,40 @@
+services:
+  mosquitto:
+    image: eclipse-mosquitto:2
+    container_name: mosquitto
+    restart: unless-stopped
+    ports:
+      - "1883:1883"          # exposed so Homebridge/camera-ffmpeg on the host can connect
+    volumes:
+      - ./mosquitto/config:/mosquitto/config
+      - ./mosquitto/data:/mosquitto/data
+
+  onvif-mqtt:
+    image: ghcr.io/ampretia/onviffmqtt:latest
+    container_name: onvif-mqtt
+    restart: unless-stopped
+    depends_on:
+      - mosquitto
+    volumes:
+      - ./config:/config/env   # put your production.json in ./config/
+
+  detect-bridge:
+    build: ./detect-bridge
+    container_name: detect-bridge
+    restart: unless-stopped
+    depends_on:
+      - mosquitto
+    environment:
+      MQTT_BROKER: mosquitto
+      MQTT_PORT: "1883"
+      # MQTT_USER: cam
+      # MQTT_PASS: secret
+      TOPIC_ROOT: "camera"            # = onvif-mqtt topic_root
+      # detection paths under each camera; applies to ALL cameras via wildcard
+      DETECT_SUFFIXES: "RuleEngine/MyRuleDetector/PeopleDetect,RuleEngine/MyRuleDetector/VehicleDetect"
+      OUT_PREFIX: "homebridge/cam"    # republishes to homebridge/cam/<cameraName>
+      OUT_ON: "ON"
+      OUT_OFF: "OFF"                  # reset message sent when all detections clear
+      STATE_FIELD: "dataValue"        # JSON key holding the true/false state
+      ON_VALUES: "true,1,on"          # plain-string fallback: counts as motion
+      OFF_VALUES: "false,0,off"       # plain-string fallback: counts as cleared
